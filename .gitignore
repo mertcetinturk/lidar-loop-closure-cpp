@@ -1,0 +1,30 @@
+# Local build artifacts
+/build*/
+/cmake-build-*/
+/CMakeCache.txt
+/CMakeFiles/
+/compile_commands.json
+/_deps/
+*.o
+*.a
+*.so
+
+# Datasets and generated results
+*.ply
+*.pcd
+*.bag
+*.db3
+*.mcap
+/data/
+/modern-cpp-data/
+/PLY/*
+!/PLY/.gitkeep
+/loop_closure.csv
+
+# Local configuration and editor files
+.env
+.env.*
+.idea/
+.vscode/
+__pycache__/
+.DS_Store
