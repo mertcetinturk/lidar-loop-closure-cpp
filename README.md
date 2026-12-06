@@ -16,7 +16,7 @@ Data loader --> KISS-ICP frame registration
 Scan Context descriptor (20 rings x 60 sectors)
     |
     v
-Ring key --> retrieve top 10 eligible historical candidates
+Ring key --> retrieve up to 10 eligible historical candidates
     |
     v
 Circular sector alignment + cosine distance
@@ -33,11 +33,30 @@ Each scan is added to the descriptor history after the detection step.
 ## Implementation highlights
 
 - Polar grid representation: maximum height per ring-sector cell, with empty cells set to zero.
-- Ring keys: row-wise descriptor means used for rotation-invariant candidate retrieval.
+- Ring keys: row-wise descriptor means used for approximately yaw-invariant candidate retrieval (exactly invariant to circular column shifts).
 - Candidate ranking: Euclidean distance between ring keys, with temporal exclusion of recent frames.
 - Yaw alignment: exhaustive circular shifts over the 60 sectors, scored by the mean cosine distance across nonempty paired columns.
-- Acceptance: best-match distance and best-to-second-best distance ratio thresholds.
+- Acceptance: at least two eligible candidates, finite best and second-best distances, a positive second-best distance, and both distance and ratio thresholds.
 - Modular C++17 implementation using Eigen, STL containers, move semantics and `std::optional`.
+
+## Software design decisions
+
+| Design choice | Rationale |
+| --- | --- |
+| Separate static CMake libraries | Keep the data loader, odometry wrapper and place-recognition logic modular; propagate public header dependencies through target-based CMake. |
+| Persistent KISS-ICP instance | Preserve the odometry pose, motion estimate and local map between sequential frames. The wrapper initializes its instance once using a member initializer list. |
+| `const` references and const member functions | Avoid unnecessary copies of point clouds and descriptors for read-only operations; keep descriptor calculations separate from history updates. |
+| Move semantics | Transfer the downsampled point cloud out of the KISS-ICP result and move descriptors and ring keys into the history. |
+| Named result structs and `std::optional` | Make pose, alignment and match outputs explicit; represent the absence of an accepted match without sentinel indices. |
+| Two-stage matching | Rank historical 20-dimensional ring keys first; compare full 20 × 60 descriptors only for shortlisted candidates. |
+
+## Descriptor matching
+
+For each sensor-frame point, the radial distance and azimuth determine its polar-grid cell. The descriptor stores the maximum of `z + sensor_height` in each occupied cell. Cells start at negative infinity so negative heights are not discarded; untouched cells are subsequently set to zero.
+
+The ring key is the mean of each descriptor row. It reduces the descriptor from 1,200 to 20 values, sacrificing angular detail in exchange for a cheaper initial search. Candidates must be at least 500 frames older than the query; the closest ring keys are ranked by Euclidean distance.
+
+For each shortlisted candidate, the implementation evaluates all 60 circular sector shifts. At each shift, it computes `1 - mean(cosine_similarity)` over paired columns with nonzero norms. The minimum-distance shift gives an approximate relative yaw, quantized in 6-degree increments. The absolute distance and best-to-second-best ratio checks reject weak or ambiguous matches. This is descriptor-based matching, not full geometric registration of the two loop scans.
 
 ## Configuration
 
@@ -98,7 +117,7 @@ Indices are zero-based. The yaw is the signed descriptor-alignment shift in radi
 
 ## Evaluation and limitations
 
-The CSV contains candidate detections, not ground-truth labels. Geometric verification, pose-graph optimization, and quantitative precision/recall evaluation against independently verified revisit labels are outside the current implementation. Parameters are fixed and dataset-specific; candidate retrieval sorts historical ring keys directly and is not indexed for large-scale deployment.
+The CSV contains candidate detections, not ground-truth labels. Geometric verification, pose-graph optimization, and quantitative precision/recall evaluation against independently verified revisit labels are outside the current implementation. Parameters are fixed and dataset-specific; candidate retrieval sorts historical ring keys directly and is not indexed for large-scale deployment. The 500-frame exclusion is based on frame count rather than elapsed time or traveled distance. The yaw estimate is quantized and does not provide translation or a full relative pose.
 
 The original dataset and generated results are intentionally excluded. No reproducible benchmark or accuracy claim is made without a shareable dataset and ground truth.
 
@@ -122,4 +141,4 @@ The original dataset and generated results are intentionally excluded. No reprod
 - [KISS-ICP](https://github.com/PRBonn/kiss-icp), integrated as an external odometry dependency.
 - [Eigen](https://eigen.tuxfamily.org/), used for linear algebra.
 
-Third-party license notices are preserved under `3rdparty/`. No blanket license is asserted for course-provided material.
+Third-party license notices are preserved under `3rdparty/`. No blanket license is asserted for course-provided material. The course data loader does not contain an explicit license notice; redistribution rights for that component are not established by the licenses of the external dependencies.
